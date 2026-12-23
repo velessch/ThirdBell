@@ -2,7 +2,7 @@
 import React, {useState,useEffect,useRef} from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {Show,acts,finalePhases} from "./Show";
-import {Layers,Vote,Clapperboard,Theater,ArrowRight,AlignLeft,Music,MessageCircleMore,Check,Copy,DoorOpen,House,Mail,Maximize,Minimize,Play,RotateCcw,Smartphone,Volume2,VolumeX,X,UsersRound,Snowflake,Gift,WifiOff,Search,Hourglass} from 'lucide-react';
+import {Clock3,Layers,Vote,Clapperboard,Theater,ArrowRight,AlignLeft,Music,MessageCircleMore,Check,Copy,DoorOpen,House,Mail,Maximize,Minimize,Play,RotateCcw,Smartphone,Volume2,VolumeX,X,UsersRound,Snowflake,Gift,WifiOff,Search,Hourglass} from 'lucide-react';
 import {Battle,Meter} from './Battle';
 import {Shape,shapeNames,rider,Toy,Envelope,Title,Snow,IntroPictures} from './art';
 
@@ -162,26 +162,60 @@ function Progress({done,total,label}){
   <div className="track" role="progressbar" aria-label={label} aria-valuenow={done} aria-valuemin={0} aria-valuemax={total}><i style={{width:(100*done/total)+'%'}}/></div>
  </div>
 }
+function QuizBoard({room,act,pending}){
+ const {quiz:q,task:t,host,players,feedback}=room;
+ const [,tick]=useState(0);
+ useEffect(()=>{
+   const timer=setInterval(()=>tick(x=>x+1),100);
+   return ()=>clearInterval(timer);
+ },[]);
+ const now=room.now+Math.max(0,Date.now()-room.received)+Math.min(room.trip/2,300);
+ const left=Math.max(0,q.until-now),seconds=Math.ceil(left/1000);
+ const reveal=q.stage==='reveal',picked=q.pick!==undefined;
+ const letter=i=>'АБВГ'[i];
+ const label=reveal?'Правильный ответ — '+letter(q.correct):!left?'Время вышло':picked?'Ответ принят':'Ответили '+q.answered+' из '+players.length;
+ const next=q.index===q.total?'Итоги':'Дальше';
+ return <section className={(host?'quizBoard':'mobile stack question')+(reveal?' revealed':'')+(!reveal&&seconds<=5?' urgent':'')}>
+   <div className="quizMeta">
+     <strong>{host?<><UsersRound/>{reveal?'Верно ответили '+q.right+' из '+players.length:'Ответили '+q.answered+' из '+players.length}</>:'Вопрос '+q.index+' из '+q.total}</strong>
+     {reveal?<span className="nextCard">{next} через {seconds} с</span>:<span role="timer" className="quizTimer"><Clock3/>{seconds} с</span>}
+   </div>
+   <div className="quizBar" aria-hidden="true"><i style={{transform:'scaleX('+(reveal?0:Math.min(1,left/q.duration))+')'}}/></div>
+   <h2>{t.text}</h2>
+   <div className="answers">
+    {t.choices.map((choice,i)=>{
+      const selected=i===q.pick,right=reveal&&q.correct===i;
+      const style=reveal?(right?'right':selected?'wrong':'faded'):selected?'chosen':'';
+      const inner=<><b>{letter(i)}</b><span>{choice}</span>{right||(!reveal&&selected)?<Check aria-hidden="true"/>:reveal&&selected?<X aria-hidden="true"/>:null}</>;
+      return host?<div key={i} className={'answer '+style}>{inner}</div>:
+        <button type="button" className={'answer '+style} key={i} disabled={pending||picked||reveal||!left} aria-pressed={selected} onClick={()=>act('answer',{id:t.id,choice:i})}>{inner}</button>
+    })}
+   </div>
+   {host?reveal&&<div className="hostKey" role="status"><Check/>{label}</div>:
+    <div role="status" className={'quizNote '+(reveal?(feedback.ok?'good':'miss'):picked?'held':'')}>
+     {reveal?<>{feedback.ok?'Верно! +1':feedback.missed?'Время вышло':'Неверно'} · {label}</>:picked?<><Check/>Ответ принят · {q.answered} из {players.length}</>:label}
+    </div>}
+ </section>
+}
 function QuizHost({room,act}){
- return <Battle room={room} key={room.quiz.id} sound={sound}>
-  <h1>Злодей побеждён!</h1><div className="actions"><Btn icon={Mail} onClick={()=>act('intro')}>К письмам</Btn><Btn kind="secondary" icon={RotateCcw} onClick={()=>act('restart')}>Ещё раз</Btn></div>
- </Battle>
+ const q=room.quiz,done=q.stage==='done';
+ return <div className={'quizShow'+(done?' complete':'')}>
+   <Meter score={q.index} goal={q.total}/>
+   {!done&&<QuizBoard room={room} key={room.task.id}/>}
+   <Battle room={room} key={q.id} sound={sound}>
+     <h1>{q.score?'Злодей побеждён!':'Викторина завершена!'}</h1>
+     <p>Верных ответов у команды — {q.score} из {q.total*room.players.length}</p>
+     <div className="actions"><Btn icon={Mail} onClick={()=>act('intro')}>К письмам</Btn><Btn kind="secondary" icon={RotateCcw} onClick={()=>act('restart')}>Ещё раз</Btn></div>
+   </Battle>
+ </div>
 }
 function QuizPhone({room,act,pending}){
- const {feedback:f,quiz:q}=room;
- const t=f?.task||room.task;
- const [elapsed,set]=useState(0);
- useEffect(()=>{if(!f)return;const start=Date.now();set(0);const timer=setInterval(()=>set(Date.now()-start),150);return ()=>clearInterval(timer)},[f?.until,room.now]);
- if(!f&&q.score>=q.goal)return <section className="mobile stack center panel"><Shape n={room.players.find(p=>p.id===room.me).shape} happy/><h1>Злодей побеждён!</h1><div>Верных ответов у команды — {q.score}</div></section>
- return <section className="mobile stack question">
-    <Meter score={q.score} goal={q.goal}/>
-    <h2>{t.text}</h2>
-    <div className="answers">{t.choices.map((c,i)=>{
-     const status=f?(f.correct===c?'right':f.given===c?'wrong':'faded'):'';
-     return <button key={t.id+i} className={'answer '+status} disabled={!!f||pending} onClick={()=>act('answer',{id:t.id,choice:i})}><b>{'АБВГ'[i]}</b>{c}</button>
-    })}</div>
-    {f&&<div role="status" className={'feedback '+(f.ok?'yes':'no')}>{f.ok?<><Check/>Верно! +1</>:<div><b>Правильный ответ</b><br/>{f.correct}<small>Следующий вопрос через {Math.max(1,Math.ceil((f.until-room.now-elapsed)/1000))} с</small></div>}</div>}
- </section>
+ const me=room.players.find(p=>p.id===room.me),q=room.quiz;
+ if(q.stage==='done')return <section className="mobile stack center panel">
+   <Shape n={me.shape} happy={q.score>0}/><h1>{q.score?'Злодей побеждён!':'Викторина завершена!'}</h1>
+   <strong>Ваши верные ответы — {me.points} из {q.total}</strong><div>У команды — {q.score} из {q.total*room.players.length}</div>
+ </section>;
+ return <QuizBoard key={room.task.id} {...{room,act,pending}}/>;
 }
 function Intro({room,act}){
  return <section className={'stage intro '+(room.host?'':'phoneIntro')}>
@@ -331,7 +365,8 @@ export default function Game(){
     if(r.host&&r.contest?.stage==='reveal'&&last.contest?.stage==='live')sound('bell');
     if(r.host&&(r.contest?.stage==='ranking'&&last.contest?.stage==='reveal'||r.phase==='finale'&&last.phase==='credits'))sound('win');
     if(r.host&&r.contest?.stage==='live'&&last.contest?.stage==='ready')sound('correct');
-    if(!r.host&&r.phase==='quiz'&&r.quiz.score===r.quiz.goal&&last.quiz?.score!==r.quiz.score)sound('win');
+    if(!r.host&&r.quiz?.stage==='done'&&last.quiz?.stage!=='done')sound('win');
+    else if(r.host&&r.quiz?.stage==='reveal'&&last.quiz?.stage==='live')sound('bell');
     else if(r.feedback&&r.feedback.until!==last.feedback?.until)sound(r.feedback.ok?'correct':'wrong');
     else if((r.host&&r.players.length>last.players.length))sound('correct');
     if(r.phase==='mail'&&last.phase==='mail'){
@@ -390,7 +425,10 @@ export default function Game(){
         const cutoff=r.contest.stage==='ready'?r.contest.start:r.contest.until;
         delay=Math.min(s.role==='host'?220:670,Math.max(75,cutoff-r.now-r.trip+20));
       }
-      if(r.feedback)delay=Math.min(delay,Math.max(100,r.feedback.until-r.now+30));
+      if(r.quiz?.until){
+        const edge=r.quiz.until-r.now-Math.min(r.trip/2,300);
+        delay=Math.min(s.role==='host'?280:530,Math.max(70,edge+10));
+      }
      }catch{if(!stopped)setOffline(true);delay=2100}
      finally{loading=false;if(!stopped)timer=setTimeout(poll,document.hidden?5000:delay)}
    }
@@ -399,7 +437,7 @@ export default function Game(){
    document.addEventListener('visibilitychange',visible);window.addEventListener('online',poll);
    return ()=>{stopped=true;clearTimeout(timer);document.removeEventListener('visibilitychange',visible);window.removeEventListener('online',poll)}
  },[page,code]);
- useEffect(()=>{window.scrollTo(0,0)},[room?.phase,page,room?.attempt,room?.feedback?.until,room?.contest?.stage,room?.contest?.id]);
+ useEffect(()=>{window.scrollTo(0,0)},[room?.phase,page,room?.attempt,room?.task?.id,room?.contest?.stage,room?.contest?.id]);
  async function fullscreen(){
    try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
    catch{notify('Полноэкранный режим недоступен в этом браузере.')}

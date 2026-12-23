@@ -3,4 +3,5 @@ import {createRoot} from 'react-dom/client'
 import Game from './page'
 import './globals.css'
 import './show.css'
+import './quiz.css'
 createRoot(document.getElementById('root')).render(<Game/>)

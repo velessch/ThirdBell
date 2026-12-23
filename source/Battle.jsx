@@ -1,16 +1,16 @@
 import React,{useState,useRef,useEffect} from 'react';
-import {WifiOff} from 'lucide-react';
+import {WifiOff,Star} from 'lucide-react';
 import {rider} from './art';
 
 export function Meter({score,goal}){
  const x=(154+1864*Math.min(1,score/goal))/21.72;
- return <div className="meter" role="progressbar" aria-label="Общий прогресс" aria-valuenow={score} aria-valuemin={0} aria-valuemax={goal}>
+ return <div className="meter" role="progressbar" aria-label="Номер вопроса" aria-valuenow={score} aria-valuemin={0} aria-valuemax={goal}>
   <div className="rail">
    <img src="/art/rail.webp" alt=""/>
    <img src="/art/fill.webp" alt="" style={{clipPath:'inset(0 '+(100-x)+'% 0 0)'}}/>
    <img src="/art/marker.webp" alt="" className="marker" style={{left:x+'%'}}/>
   </div>
-  <b>{score} / {goal}</b>
+  <b>Вопрос {score} / {goal}</b>
  </div>
 }
 const tau=2*Math.PI;
@@ -21,13 +21,13 @@ function at(s,t){
 }
 
 // The host plays every awarded point, even when a single poll delivers a whole volley.
-function projector(stage,initial,goal,showScore,finish,sound){
+function projector(stage,initial,showScore,sound){
  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
  const canvas=stage.querySelector('canvas'),ctx=canvas.getContext('2d'),enemy=stage.querySelector('.adversary');
  const star=new Image();star.src='/art/spark.webp';
  const crew=new Map(Array.from(stage.querySelectorAll('[data-actor]'),e=>[e.dataset.actor,e]));
  const wait=[],flights=[],blasts=[],particles=[],smiles=new Map();
- let width,height,k,raf,queued=initial,score=initial,next=0,end=0,lastChime=-100,playing=true;
+ let width,height,k,raf,queued=initial,score=initial,next=0,lastChime=-100,playing=true;
  const resize=()=>{
    width=stage.clientWidth;height=stage.clientHeight;
    const d=Math.min(window.devicePixelRatio||1,1.6);
@@ -55,7 +55,7 @@ function projector(stage,initial,goal,showScore,finish,sound){
         color:['#fffbe5','#8eefff','#ffca62','#defeff'][Math.floor(Math.random()*4)],
         time,life:trail?between(180,390):between(420,970),r:k*between(3,12)*(trail?.55:1),trail});
  }
- function launch(id,t,base){
+ function launch({id,final},t,base){
    const actor=crew.get(id),rect=actor?.querySelector('.broom').getBoundingClientRect();
    const x=rect?rect.left+rect.width*(rect.left+rect.width*.5<base.left+width*.5?.72:.28)-base.left:width*.5;
    const y=rect?rect.top+rect.height*.48-base.top:height*.77;
@@ -67,12 +67,12 @@ function projector(stage,initial,goal,showScore,finish,sound){
       {transform:'translateY(0)'}],{duration:760,easing:'ease-in-out'});
    }
    const bend=(x<width/2?-1:1)*between(65,142)*k;
-   flights.push({x,y,cx:(x+width*.5)*.5+bend,cy:y*.41,t:t+(reduced?0:140),side:bend<0?-1:1,
+   flights.push({x,y,final,cx:(x+width*.5)*.5+bend,cy:y*.41,t:t+(reduced?0:140),side:bend<0?-1:1,
      dt:reduced?200:745,angle:between(0,tau),last:0,aim:between(-.035,.035)});
  }
  function impact(s,t){
    score++;showScore(score);
-   const final=score===goal,point={x:s.tx,y:s.ty,time:t,final};
+   const final=s.final,point={x:s.tx,y:s.ty,time:t,final};
    blasts.push(point);
    if(!reduced){
      for(let n=0;n<(final?95:32);n++)shard(point,t,final?1.65:1);
@@ -84,7 +84,7 @@ function projector(stage,initial,goal,showScore,finish,sound){
      ],{duration:510,easing:'ease-out'});
    }
    if(t-lastChime>120||final){sound(final?'win':'hit');lastChime=t}
-   if(final){enemy.classList.add('defeated');end=t+(reduced?280:1430)}
+
  }
  function paintStar(s,t){
    const u=Math.max(0,(t-s.t)/s.dt),p=u*(.68+.32*u),pos=at(s,p);
@@ -151,12 +151,18 @@ function projector(stage,initial,goal,showScore,finish,sound){
      sparkle(x,y,a.r*(1-u*.89),dt*a.spin,a.color);
    }
    ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
-   if(end&&t>=end){finish(true);end=0}
-   if(wait.length||flights.length||blasts.length||particles.length||smiles.size||end)raf=requestAnimationFrame(tick);
+
+   if(wait.length||flights.length||blasts.length||particles.length||smiles.size)raf=requestAnimationFrame(tick);
  }
  return {
    sync(q){
-     while(queued<q.score){wait.push(q.hits?.[queued]);queued++}
+     const hits=q.hits||[];
+     const before=q.score-hits.length;
+     if(queued<before){queued=score=before;showScore(score)}
+     while(queued<q.score){
+       wait.push({id:hits[queued-before],final:q.index===q.total&&queued+1===q.score});
+       queued++;
+     }
      if(!raf&&wait.length)raf=requestAnimationFrame(tick);
    },
    destroy(){playing=false;watcher.disconnect();cancelAnimationFrame(raf)}
@@ -164,17 +170,19 @@ function projector(stage,initial,goal,showScore,finish,sound){
 }
 export function Battle({room,sound,children}){
  const {quiz:q,players}=room;
- const [score,setScore]=useState(q.score),[won,setWon]=useState(q.score>=q.goal);
+ const initial=q.score-(q.hits?.length||0);
+ const [score,setScore]=useState(initial);
+ const won=q.stage==='done';
  const stage=useRef(),controller=useRef();
  useEffect(()=>{
-    controller.current=projector(stage.current,q.score,q.goal,setScore,setWon,sound);
+    controller.current=projector(stage.current,initial,setScore,sound);
     return ()=>controller.current.destroy();
  },[]);
  useEffect(()=>{controller.current.sync(q)},[q.score]);
- const rows=players.length<=7?1:players.length<=16?2:3,columns=Math.ceil(players.length/rows);
+ const rows=players.length<=5?1:players.length<=14?2:3,columns=Math.ceil(players.length/rows);
  return <section className={'duel row-'+rows+(won?' won':'')} ref={stage}>
-    <Meter score={score} goal={q.goal}/>
-    <div className="adversary"><div className="vanish"><div className="recoil"><img src="/art/night.webp" alt="Злодей" draggable={false}/></div></div></div>
+    {!won&&<div className="teamStars"><Star fill="currentColor"/>Очки команды <b>{score}</b></div>}
+    <div className={'adversary'+(q.stage==='reveal'&&q.index===q.total&&q.score?' closing':'')}><div className="vanish"><div className="recoil"><img src="/art/night.webp" alt="Злодей" draggable={false}/></div></div></div>
     <div className="squad" style={{'--cols':columns,'--rows':rows}}>
       {players.map((p,i)=>{
         const mirror=i%columns>=(Math.min(columns,players.length-Math.floor(i/columns)*columns))/2;

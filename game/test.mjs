@@ -22,10 +22,12 @@ for(const count of [1,2,3,9,16,24]){
   return {i,id:v.task.id,choice:v.task.choices.indexOf(answer)}
  }
  const jobs=await Promise.all(nums.map(question))
- await Promise.all(jobs.map(async j=>{const r=await act(j.i,'answer',j);assert.equal(r.feedback.ok,true)}))
+ assert.equal(new Set(jobs.map(j=>j.id)).size,1)
+ await Promise.all(jobs.map(j=>act(j.i,'answer',j)))
+ assert.equal((await act(1)).feedback.ok,true)
  const score=(await act(0)).quiz.score
  assert.equal(score,count)
- await assert.rejects(act(1,'answer',jobs[0]))
+ assert.equal((await act(1,'answer',jobs[0])).quiz.score,count)
  await act(0,'intro')
  await act(0,'mail')
  let snap=await act(0)
@@ -100,15 +102,17 @@ for(const count of [1,2,3,9,16,24]){
  bad.choice=(bad.choice+1)%4
  const wrong=await act(1,'answer',bad)
  assert.equal(wrong.quiz.score,0)
- assert.equal(wrong.feedback.ok,false)
- assert.equal(wrong.feedback.until-wrong.now,3800)
- await assert.rejects(act(1,'answer',{id:wrong.task.id,choice:0}))
+ if(count===1){
+   assert.equal(wrong.feedback.ok,false)
+   assert.equal(wrong.feedback.until-wrong.now,4000)
+ }else assert.equal(wrong.feedback,undefined)
+ assert.equal((await act(1,'answer',{id:wrong.task.id,choice:0})).quiz.answered,1)
  await act(0,'close')
  assert.equal((await act(1)).gone,true)
  console.log('OK',count,'players,',score,'simultaneous answers,',rounds,'forwards, quiz lock, resume, close')
 }
 
-// Advance the server clock between waves to exercise the real lockout without delays.
+// Advance the server clock to verify shared deadlines and automatic reveals.
 const realNow=Date.now
 let clock=realNow()
 try {
@@ -139,43 +143,112 @@ try {
  await assert.rejects(act(2,'join',{shape:9,name:'аня'}))
  await Promise.all(people.slice(1).map(i=>act(i,'join',{shape:i%10,name:'Участник '+i})))
  const host=await act(0,'quiz')
- assert.equal(host.quiz.goal,60)
+ assert.equal(host.quiz.total,50)
+ assert.equal(host.quiz.until-clock,20000)
+ assert.equal(host.quiz.correct,undefined)
+ await assert.rejects(act(0,'answer',{id:host.task.id,choice:0}))
+ await assert.rejects(act(2,'answer',{id:host.task.id,choice:4}))
  for(let wave=0;wave<3;wave++){
+   const snapshot=await act(0)
    const requests=await Promise.all(people.map(n=>act(n)))
-   if(content.questions.length>=25)assert.equal(new Set(requests.map(r=>r.task.text)).size,24)
-   const replies=await Promise.all(requests.map((r,i)=>{
-    assert(!r.quiz.deck&&!r.quiz.hits&&!r.feedback)
-    const correct=content.questions.find(q=>q[0]===r.task.text)[1]
-    return act(i+1,'answer',{id:r.task.id,choice:r.task.choices.indexOf(correct)})
-   }))
+   for(const req of requests){
+     assert.deepEqual(req.task,snapshot.task)
+     assert.equal(req.quiz.until,snapshot.quiz.until)
+     assert.equal(req.quiz.stage,'live')
+     assert(!req.quiz.order&&!req.quiz.hits&&!req.feedback&&!req.quiz.picks)
+   }
+   const t=snapshot.task
+   const correct=t.choices.indexOf(content.questions.find(q=>q[0]===t.text)[1])
+   const input={id:t.id,choice:correct}
+   const early=await act(1,'answer',input)
+   assert.equal(early.quiz.pick,correct)
+   assert.equal(early.quiz.answered,1)
+   assert.equal(early.quiz.score,24*wave)
+   assert.equal(early.feedback,undefined)
+   assert.equal(early.quiz.correct,undefined)
+   assert.equal((await act(0)).quiz.pick,undefined)
+   assert.equal((await act(2)).quiz.pick,undefined)
+   assert.equal((await act(1,'answer',{...input,choice:(correct+1)%4})).quiz.pick,correct)
+   clock+=1700
+   await Promise.all(people.slice(1).map(n=>act(n,'answer',input)))
    const r=await act(0)
-   assert.equal(r.quiz.score,Math.min(60,24*(wave+1)))
-   assert.equal(r.quiz.hits.length,r.quiz.score)
-   for(const p of r.players)assert.equal(r.quiz.hits.filter(by=>by===p.id).length,p.points)
-   assert.equal(replies.filter(r=>r.feedback?.ok).length,wave===2?12:24)
-   clock+=2000
+   assert.equal(r.quiz.stage,'reveal')
+   assert.equal(r.quiz.correct,correct)
+   assert.equal(r.quiz.until-clock,4000)
+   assert.equal(r.quiz.score,24*(wave+1))
+   assert.equal(r.quiz.hits.length,24)
+   assert(r.players.every(p=>p.points===wave+1))
+   clock+=3999
+   assert.equal((await act(1)).feedback.ok,true)
+   clock++
+   const next=await act(0)
+   assert.equal(next.quiz.index,wave+2)
+   assert.notEqual(next.task.id,t.id)
+   assert.equal(next.quiz.until-clock,20000)
+   assert.equal((await act(1,'answer',input)).quiz.answered,0)
  }
  const next=await act(0,'restart')
  assert.notEqual(next.quiz.id,host.quiz.id)
  assert.equal(next.quiz.score,0)
- assert.equal(next.quiz.hits.length,0)
- console.log('OK live drafts, reconnect, stale updates, 72 attempts in 3 concurrent waves, 60 distinct impacts credited, restart')
+ assert.equal(next.quiz.answered,0)
+ const choice=next.task.choices.indexOf(content.questions.find(q=>q[0]===next.task.text)[1])
+ const id=next.task.id
+ await act(1,'answer',{id,choice})
+ clock+=5000
+ await act(0,'intro')
+ clock+=91000
+ const resume=await act(0,'quiz')
+ assert.equal(resume.quiz.until-clock,15000)
+ assert.equal((await act(1)).quiz.pick,choice)
+ assert.equal((await act(2,'answer',{id,choice})).quiz.answered,1)
+ clock+=14999
+ assert.equal((await act(0)).quiz.stage,'live')
+ clock++
+ const late=await act(2,'answer',{id:resume.task.id,choice})
+ assert.equal(late.quiz.stage,'reveal')
+ assert.equal(late.quiz.answered,1)
+ assert.equal(late.quiz.score,1)
+ assert.equal(late.feedback.missed,true)
+ assert.equal(late.quiz.correct,choice)
+ assert.equal((await act(1)).feedback.ok,true)
+ clock+=1200
+ await act(0,'contest')
+ clock+=65000
+ const returned=await act(0,'quiz')
+ assert.equal(returned.quiz.until-clock,2800)
+ clock+=2800
+ assert.equal((await act(0)).quiz.index,2)
+ clock+=20000
+ const zero=await Promise.all(people.map(n=>act(n)))
+ assert(zero.every(r=>r.quiz.stage==='reveal'&&r.quiz.right===0&&r.feedback.missed))
+ assert.equal((await act(0)).quiz.score,1)
+ console.log('OK synchronized quiz, 24 players, 72 hits, duplicate and late answers, pause, timeout and no responses')
  const single=memoryStore()
  const start=await dispatch(single,{action:'create',token:key(0)})
  const run=(n,action,data={})=>dispatch(single,{code:start.code,token:key(n),action,...data})
  await run(1,'join',{name:'Один',shape:6})
  await run(0,'quiz')
  const seen=new Set()
- for(let n=0;n<60;n++){
-   const {task}=await run(1,'state')
+ for(let n=0;n<50;n++){
+   const {task,quiz}=await run(1,'state')
+   assert.equal(quiz.index,n+1)
+   assert.equal(quiz.stage,'live')
+   assert.equal(quiz.until-clock,20000)
    seen.add(task.text)
    const correct=content.questions.find(q=>q[0]===task.text)[1]
-   const r=await run(1,'answer',{id:task.id,choice:task.choices.indexOf(correct)})
-   assert.equal(r.quiz.score,n+1)
-   clock+=1800
+   const r=await run(1,'answer',{id:task.id,choice:(task.choices.indexOf(correct)+(n%2))%4})
+   assert.equal(r.quiz.score,Math.ceil((n+1)/2))
+   assert.equal(r.quiz.stage,'reveal')
+   assert.equal(r.feedback.correct,correct)
+   clock+=4000
  }
- assert.equal(seen.size,Math.min(60,content.questions.length))
- console.log('OK solo complete, unique questions:',seen.size)
+ const done=await run(0,'state')
+ assert.equal(seen.size,50)
+ assert.equal(done.quiz.score,25)
+ assert.equal(done.quiz.stage,'done')
+ assert.equal(done.task,undefined)
+ assert.equal((await run(0,'restart')).quiz.index,1)
+ console.log('OK solo complete after exactly 50 unique questions, including the final reveal')
 }finally{Date.now=realNow}
 
 // Three acts: secret answers until the deadline, honest ties, anonymous tally.

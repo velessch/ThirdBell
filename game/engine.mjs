@@ -13,27 +13,56 @@ const shuffled=items=>{
 };
 const indices=list=>list.map((_,i)=>i);
 export const newRoom=token=>({owner:token,phase:'lobby',roster:[],quiz:null,mail:null});
-// Deal one shared shuffle without handing two active players the same card.
-function question(room,p){
-  const q=room.quiz;
-  const busy=new Set(room.roster.map(other=>other.task?.n));
-  if(!q.deck?.length)q.deck=shuffled(indices(questions));
-  let idx=q.deck.findIndex(n=>!busy.has(n));
-  if(idx<0){
-    const remaining=new Set(q.deck);
-    q.deck.push(...shuffled(indices(questions).filter(n=>!remaining.has(n))));
-    idx=q.deck.findIndex(n=>!busy.has(n));
-  }
-  if(idx<0)idx=Math.max(0,q.deck.findIndex(n=>n!==p.task?.n));
-  const [n]=q.deck.splice(idx,1);
-  p.task={id:uid(),n,choices:shuffled(questions[n].slice(1))};
+// Everyone sees the same shuffle. The server owns the clock and the answer key.
+const questionMs=20000, revealMs=4000;
+function openQuestion(q,now){
+  const n=q.order[q.index];
+  q.task={id:uid(),n,choices:shuffled(questions[n].slice(1))};
+  q.picks={};q.hits=[];q.stage='live';q.until=now+questionMs;
 }
-function beginQuiz(room){
-  room.quiz={id:uid(),hits:[],deck:[],score:0,goal:60};
+function beginQuiz(room,now){
+  const q=room.quiz={id:uid(),order:shuffled(indices(questions)),index:0,score:0};
+  for(const p of room.roster){p.happy=0;p.points=0}
+  openQuestion(q,now);
+}
+function reveal(room,now){
+  const q=room.quiz;
+  q.stage='reveal';q.until=now+revealMs;
+  const correct=questions[q.task.n][1];
   for(const p of room.roster){
-    p.task=null;p.happy=0;p.feedback=null;p.points=0;
+    if(q.task.choices[q.picks[p.id]]===correct){
+      p.points++;p.happy=now+2600;
+      q.score++;q.hits.push(p.id);
+    }
   }
-  for(const p of room.roster)question(room,p);
+}
+// Called on authenticated polls and actions. One committed transition scores
+// the round once, even if several players reach the deadline together.
+function tickQuiz(room,now){
+  const q=room.quiz;
+  if(room.phase!=='quiz'||!q||q.stage==='done'||now<q.until)return false;
+  if(q.stage==='live')reveal(room,now);
+  else if(q.index+1===q.order.length){
+    q.stage='done';q.until=null;q.hits=[];
+  }else{
+    q.index++;openQuestion(q,now);
+  }
+  return true;
+}
+function quizView(room,v,p){
+  const q=room.quiz;
+  v.quiz={id:q.id,stage:q.stage,index:q.index+1,total:q.order.length,score:q.score,
+     answered:Object.keys(q.picks).length,until:q.until,duration:questionMs};
+  if(q.stage==='done')return;
+  v.task=publicQuestion(q.task);
+  if(p)v.quiz.pick=q.picks[p.id];
+  if(q.stage==='reveal'){
+    const correct=questions[q.task.n][1];
+    v.quiz.correct=q.task.choices.indexOf(correct);
+    v.quiz.right=q.hits.length;
+    if(v.host)v.quiz.hits=q.hits;
+    if(p)v.feedback={ok:q.hits.includes(p.id),missed:q.picks[p.id]===undefined,correct,until:q.until};
+  }
 }
 function beginMail(room){
   const people=room.roster.map(p=>p.id);
@@ -191,8 +220,11 @@ function change(room,b,now) {
     }
     if(action==="lobby"){
       room.phase="lobby";room.mail=null;room.quiz=null;room.contest=null;room.poll=null;room.roll=null;
-      for(const player of room.roster){player.happy=0;player.points=0;player.feedback=null}
+      for(const player of room.roster){player.happy=0;player.points=0}
       return true;
+    }
+    if(room.phase==='quiz'&&['intro','contest','ballot','credits'].includes(action)&&room.quiz.stage!=='done'){
+      room.quiz.left=Math.max(0,room.quiz.until-now);
     }
     if(['intro','quiz','ballot','credits'].includes(action))stopClock(room,now);
     if(action==="intro"){
@@ -202,7 +234,11 @@ function change(room,b,now) {
     if(toShow(room,b,now))return true;
     if(action==="quiz"){
       room.drafts=[];
-      if(!room.quiz?.id)beginQuiz(room);
+      if(!room.quiz?.id)beginQuiz(room,now);
+      else if(room.quiz.left!==undefined){
+        room.quiz.until=now+room.quiz.left;delete room.quiz.left;
+        room.quiz.task.id=uid();
+      }
       room.phase="quiz";return true;
     }
     if(action==="mail"){
@@ -217,11 +253,12 @@ function change(room,b,now) {
         room.contest=newContest();
         return true;
       }
-      if(room.phase==="quiz")beginQuiz(room);
+      if(room.phase==="quiz")beginQuiz(room,now);
       else beginMail(room);
       return true;
     }
   }
+  if(action==='answer'&&token===room.owner)throw new GameError("Отвечать могут только игроки.");
   requireThat(p,"Вы больше не в комнате.");
   p.seen=now;
   if(action==="leave"){
@@ -250,13 +287,11 @@ function change(room,b,now) {
   if(action==="answer"){
     const q=room.quiz;
     requireThat(room.phase==='quiz'&&q);
-    if(q.score>=q.goal)return false;
-    requireThat(!p.feedback||p.feedback.until<=now,"Дождитесь следующего вопроса.");
-    requireThat(b.id===p.task.id&&Number.isInteger(b.choice)&&b.choice>=0&&b.choice<p.task.choices.length);
-    const correct=questions[p.task.n][1], given=p.task.choices[b.choice],ok=correct===given;
-    p.feedback={ok,correct,given,until:now+(ok?1700:3800),task:publicQuestion(p.task)};
-    if(ok){q.score++;p.points++;p.happy=now+2100;(q.hits??=[]).push(p.id)}
-    if(q.score<q.goal)question(room,p);
+    // Duplicate taps, timeouts and delayed packets cannot answer the next card.
+    if(q.stage!=='live'||b.id!==q.task.id||now>=q.until||q.picks[p.id]!==undefined)return false;
+    requireThat(Number.isInteger(b.choice)&&b.choice>=0&&b.choice<q.task.choices.length);
+    q.picks[p.id]=b.choice;
+    if(Object.keys(q.picks).length===room.roster.length)reveal(room,now);
     return true;
   }
   const m=room.mail;
@@ -307,14 +342,7 @@ function view(room,token,now) {
     v.drafts=(room.drafts||[]).filter(d=>now-d.seen<30000).slice(0,capacity-players.length)
       .map(({id,name,shape})=>({id,name,shape,choosing:true,online:true}));
   }
-  if(phase==='quiz'){
-    const {id,goal,score,hits}=room.quiz;
-    v.quiz={id,goal,score,hits:host?hits:undefined};
-    if(p){
-      v.task=publicQuestion(p.task);
-      if(p.feedback?.until>now)v.feedback=p.feedback;
-    }
-  }
+  if(phase==='quiz')quizView(room,v,p);
   if(phase==='mail'){
     if(m.cards.length>players.length)players.push({id:'demo',name:'Автоигрок',shape:2,online:true,happy:false,points:0});
     for(const person of players){
@@ -356,7 +384,8 @@ export async function dispatch(store,b){
     const room=JSON.parse(row.data);
     const migrate=room.mail&&!room.mail.id;
     if(migrate)beginMail(room);
-    const update=change(room,b,stamp)||!!migrate;
+    const advanced=tickQuiz(room,stamp);
+    const update=change(room,b,stamp)||advanced||!!migrate;
     if(update){
       if(!await store.commit(b.code,row.rev,room.closed?null:JSON.stringify(room),stamp)){if(i>1)await new Promise(resolve=>setTimeout(resolve,10+random(55)));continue;}
       if(room.closed||b.action==='leave')return {gone:true};
