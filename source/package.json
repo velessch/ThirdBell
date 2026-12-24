@@ -13,6 +13,6 @@
     "esbuild": "0.28.0"
   },
   "scripts": {
-    "build": "esbuild client.jsx --bundle --minify --loader:.woff=file --loader:.woff2=file --external:/art/* --outdir=../web"
+    "build": "esbuild client.jsx --bundle --minify --target=es2018 --loader:.woff=file --loader:.woff2=file --external:/art/* --outdir=../web"
   }
 }

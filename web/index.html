@@ -1,1 +1,63 @@
-<!doctype html><html lang="ru"><head><meta name="referrer" content="no-referrer"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#091f36"><title>До третьего звонка</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/client.css"></head><body><div id="root"></div><script src="/client.js"></script></body></html>
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#091f36">
+<title>До третьего звонка</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+body{margin:0;background:#09233d}
+#startup{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:#fff4d3;background:radial-gradient(ellipse at 50% 40%,#214373,#081935);font:500 17px/1.45 system-ui,sans-serif}
+#startup div{max-width:23em}
+#startup strong{display:block;color:#ffdd93;font:italic 700 clamp(24px,6vw,36px)/1.2 Georgia,serif}
+#startup p{margin:18px 0}
+#startup a{display:inline-block;background:#ffda8b;color:#142942;font-weight:700;padding:12px 24px;border-radius:22px;text-decoration:none}
+#startup a[hidden]{display:none}
+#startup svg{display:block;margin:0 auto 16px}
+</style>
+</head>
+<body>
+<div id="startup" role="status"><div>
+<svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true"><path fill="#ffda8b" d="M24 0L29 17L46 24L29 30L24 48L19 30L2 24L19 17Z"/></svg>
+<strong>До третьего звонка</strong>
+<p id="progress">Открываем игру…</p>
+<noscript>Для игры нужен JavaScript. Откройте ссылку в Chrome или Safari и разрешите выполнение скриптов.</noscript>
+<a id="retry" href="" hidden>Попробовать ещё раз</a>
+</div></div>
+<div id="root"></div>
+<script>
+(function(){
+ var boot=document.getElementById('startup'),msg=document.getElementById('progress'),retry=document.getElementById('retry');
+ var code=/(?:^#|[?&])join=(\d{6})(?:&|$)/.exec(location.hash)||/[?&]join=(\d{6})(?:&|$)/.exec(location.search);
+ if(code)msg.textContent='Открываем комнату '+code[1]+'…';
+ var styled=false,game=false,complete=false;
+ function help(){
+   if(complete)return;
+   msg.textContent='Игра пока не загрузилась. Откройте ссылку в Chrome или Safari.'+(code?' В меню можно ввести код комнаты '+code[1]+'.':'');
+   retry.hidden=false;
+ }
+ var timer=setTimeout(help,12000);
+ function show(){
+   if(!styled||!game||complete)return;
+   complete=true;
+   clearTimeout(timer);
+   boot.remove();
+ }
+ window.thirdBellReady=function(){game=true;show()};
+ retry.onclick=function(e){e.preventDefault();location.reload()};
+ function load(css,again){
+   var node=document.createElement(css?'link':'script');
+   var url=(css?'/client.css':'/client.js')+'?v=7.2'+(again?'&retry='+Date.now():'');
+   if(css){node.rel='stylesheet';node.href=url;node.onload=function(){styled=true;show()}}
+   else{node.src=url;node.async=true}
+   node.onerror=function(){if(again){help();return}setTimeout(function(){load(css,true)},450)};
+   document.head.appendChild(node);
+ }
+ load(true,false);
+ load(false,false);
+})();
+</script>
+</body>
+</html>

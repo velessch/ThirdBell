@@ -27,8 +27,20 @@ function sound(type='click'){
  }catch{}
 }
 const keygen=()=>Array.from(crypto.getRandomValues(new Uint8Array(20)),b=>b.toString(16).padStart(2,'0')).join('');
-const read=(store,k)=>{try{return JSON.parse(store.getItem(k))}catch{return null}};
-const save=(store,k,v)=>{try{if(v)store.setItem(k,JSON.stringify(v));else store.removeItem(k)}catch{}};
+// Some in-app browsers throw even when retrieving the storage object.
+// An active room uses React state, so persistence can safely be optional.
+function updateAddress(path){
+ try{history.replaceState({},'',path)}catch{}
+}
+function read(store,key){
+ try{return JSON.parse(window[store].getItem(key))}catch{return null}
+}
+function save(store,key,value){
+ try{
+   if(value)window[store].setItem(key,JSON.stringify(value));
+   else window[store].removeItem(key);
+ }catch{}
+}
 const api=async(body)=>{
  const sent=Date.now(),ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),10000);
  try{
@@ -79,9 +91,9 @@ function Modal({children,close,title}){
  useEffect(()=>{const d=dialog.current;d.showModal();return ()=>d.close()},[]);
  return <dialog ref={dialog} aria-label={title} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===dialog.current)close()}}><div className="dialogBody"><div className="bar"><h2>{title}</h2><IconBtn icon={X} label="Закрыть" onClick={close}/></div>{children}</div></dialog>
 }
-function Code({close}){
+function Code({close,enter}){
  const [code,set]=useState('');
- return <Modal title="Войти в комнату" close={close}><form className="stack" onSubmit={e=>{e.preventDefault();location.assign('/?join='+code)}}><label>Код комнаты<input type="text" placeholder="000000" inputMode="numeric" pattern="[0-9]{6}" autoFocus maxLength={6} value={code} onChange={e=>set(e.target.value.replace(/\D/g,''))}/></label><Btn type="submit" disabled={code.length!==6}>Далее</Btn></form></Modal>
+ return <Modal title="Войти в комнату" close={close}><form className="stack" onSubmit={e=>{e.preventDefault();enter(code)}}><label>Код комнаты<input type="text" placeholder="000000" inputMode="numeric" pattern="[0-9]{6}" autoFocus maxLength={6} value={code} onChange={e=>set(e.target.value.replace(/\D/g,''))}/></label><Btn type="submit" disabled={code.length!==6}>Далее</Btn></form></Modal>
 }
 function Join({code,act,pending,home,session}){
  const [name,setName]=useState(session.name||''),[shape,setShape]=useState(session.shape??-1);
@@ -90,11 +102,11 @@ function Join({code,act,pending,home,session}){
  state.current={name,shape};
  useEffect(()=>{
    let mounted=true;
-   const remember=()=>save(sessionStorage,'snowBuild'+code,{token:session.token,seq:serial.current,name,shape});
+   const remember=()=>save('sessionStorage','snowBuild'+code,{token:session.token,seq:serial.current,name,shape});
    remember();
    const send=async(cancel=false)=>{
      const seq=++serial.current;
-     if(cancel)save(sessionStorage,'snowBuild'+code,null);
+     if(cancel)save('sessionStorage','snowBuild'+code,null);
      else remember();
      try{
        const r=await api({code,token:session.token,action:'preview',...state.current,seq,cancel});
@@ -129,6 +141,11 @@ function Roster({players,remove}){
 }
 // Online guests always enter through the public domain, never a deployment URL.
 export const gameURL='https://thirdbell-seven.vercel.app/';
+// The QR opens the same page as the main menu. Keep the older query links valid.
+export function playerCode(){
+ const match=/^#join=(\d{6})$/.exec(location.hash);
+ return match?match[1]:new URLSearchParams(location.search).get('join');
+}
 const localGame=document.documentElement.hasAttribute('data-offline');
 function Lobby({room,act,ask,notify}){
  const {players,code,capacity,drafts=[]}=room;
@@ -137,7 +154,7 @@ function Lobby({room,act,ask,notify}){
     if(drafts.length)ask('Начать с готовыми игроками?', 'Ещё выбирают персонажа — '+drafts.length+'. Они смогут войти, когда вы вернётесь в лобби.','Начать',()=>act('quiz'));
     else act('quiz');
  }
- const link=gameURL+'?join='+code;
+ const link=gameURL+'#join='+code;
  async function copy(){
   try{await navigator.clipboard.writeText(link);notify('Ссылка скопирована')}
   catch{const field=document.createElement('textarea');field.value=link;document.body.appendChild(field);field.select();const ok=document.execCommand('copy');field.remove();notify(ok?'Ссылка скопирована':link)}
@@ -256,9 +273,9 @@ function MailPhone({room,act,pending}){
  const [query,search]=useState(''),[choice,choose]=useState(''),[open,toggle]=useState(null)
  const loose=pieces.filter(x=>!x.attached),paired=pieces.find(x=>x.attached)
  const chosen=loose.find(x=>x.id===choice)
- const visible=chosen||loose.at(-1)
+ const visible=chosen||loose[loose.length-1]
  const targets=players.filter(p=>p.id!==me.id&&!p.matched&&p.name.toLowerCase().includes(query.trim().toLowerCase()))
- const latest=loose.at(-1),win=players.every(p=>p.matched),ready=players.filter(p=>p.ready).length
+ const latest=loose[loose.length-1],win=players.every(p=>p.matched),ready=players.filter(p=>p.ready).length
  const close=()=>{toggle(null);search('')}
  const sendable=chosen||(loose.length===1?visible:null)
  const post=(action,piece,data={})=>act(action,{piece:piece.id,round,attempt,...data})
@@ -339,11 +356,11 @@ export default function Game(){
  const notify=text=>{clearTimeout(toastTimer.current);setNote(text);toastTimer.current=setTimeout(()=>setNote(''),3500)};
  const ask=(title,body,accept,cb)=>setModal({title,body,accept,cb});
  function home(){
-   ref.current={};setApp({page:'menu'});setModal(null);setOffline(false);setNote('');history.replaceState({},'','/');
+   ref.current={};setApp({page:'menu'});setModal(null);setOffline(false);setNote('');updateAddress('/');
  }
  function forget(s){
-   save(sessionStorage,'snow'+s.role+s.code,null);
-   if(s.role==='join'&&read(localStorage,'snowLast'+s.code)===s.token)save(localStorage,'snowLast'+s.code,null);
+   save('sessionStorage','snow'+s.role+s.code,null);
+   if(s.role==='join'&&read('localStorage','snowLast'+s.code)===s.token)save('localStorage','snowLast'+s.code,null);
  }
  function accept(s,r,action){
    if(ref.current!==s)return;
@@ -358,9 +375,9 @@ export default function Game(){
    if(s.last&&(r.rev<s.last.rev||(r.rev===s.last.rev&&r.now<s.last.now)))return;
    if(!s.last){
     s.code=r.code;
-    save(sessionStorage,'snow'+s.role+s.code,s.token);
-    if(s.role==='join'){save(localStorage,'snowLast'+s.code,s.token);save(sessionStorage,'snowBuild'+s.code,null)}
-    if(s.role==='host')history.replaceState({},'','/?host='+s.code);
+    save('sessionStorage','snow'+s.role+s.code,s.token);
+    if(s.role==='join'){save('localStorage','snowLast'+s.code,s.token);save('sessionStorage','snowBuild'+s.code,null)}
+    if(s.role==='host')updateAddress('/?host='+s.code);
    }
    const last=s.last;
    if(last){
@@ -392,27 +409,38 @@ export default function Game(){
    finally{active.current=false;setPending(false)}
  }
  function initJoin(code){
-   const draft=read(sessionStorage,'snowBuild'+code);
+   const draft=read('sessionStorage','snowBuild'+code);
    const s={code,role:'join',token:draft?.token||keygen(),seq:draft?.seq,name:draft?.name,shape:draft?.shape};
-   ref.current=s;setApp({page:'join',code,recover:read(localStorage,'snowLast'+code)});
+   ref.current=s;setApp({page:'join',code,recover:read('localStorage','snowLast'+code)});
  }
  function restore(code,role,token){
    ref.current={code,role,token};setApp({page:'restoring',code});
  }
  useEffect(()=>{
-   muted=!!read(localStorage,'snowMute');setSilent(muted);
-   for(const file of ['town','rail','fill','marker','night','spark','desk','theatertown','premiere','loge']){const asset=new Image();asset.src='/art/'+file+'.webp'}
-   for(let n=0;n<shapeNames.length;n++)for(const joy of [false,true]){const a=new Image();a.src=rider(n,joy)}
-   const params=new URLSearchParams(location.search),role=params.has('join')?'join':'host',code=params.get(role);
-   if(code&&/^\d{6}$/.test(code)){
-     const stored=read(sessionStorage,'snow'+role+code);
-     if(stored)restore(code,role,stored);
-     else if(role==='join')initJoin(code);else home();
-   }
-   else home();
+   if(!host||room.phase!=='lobby')return;
+   const preload=src=>{const img=new Image();img.fetchPriority='low';img.src=src};
+   for(const file of ['town','rail','fill','marker','night','spark','desk','theatertown','premiere','loge'])preload('/art/'+file+'.webp');
+   for(let n=0;n<shapeNames.length;n++)for(const joy of [false,true])preload(rider(n,joy));
+ },[host,room?.phase]);
+ function enterRoom(n){
+   setModal(null);
+   const token=read('sessionStorage','snowjoin'+n);
+   if(token)restore(n,'join',token);else initJoin(n);
+ }
+ useEffect(()=>{
+   muted=!!read('localStorage','snowMute');setSilent(muted);
+   const route=()=>{
+     const player=playerCode();
+     if(player&&/^\d{6}$/.test(player)){enterRoom(player);return}
+     const code=new URLSearchParams(location.search).get('host');
+     const token=code&&/^\d{6}$/.test(code)&&read('sessionStorage','snowhost'+code);
+     if(token)restore(code,'host',token);else home();
+   };
+   route();
+   window.addEventListener('hashchange',route);
    const change=()=>setFull(!!document.fullscreenElement);
    document.addEventListener('fullscreenchange',change);
-   return ()=>document.removeEventListener('fullscreenchange',change)
+   return ()=>{document.removeEventListener('fullscreenchange',change);window.removeEventListener('hashchange',route)}
  },[]);
  useEffect(()=>{
    if(page!=='room'&&page!=='restoring')return;
@@ -446,7 +474,7 @@ export default function Game(){
    catch{notify('Полноэкранный режим недоступен в этом браузере.')}
  }
  const [music,musicOn]=useState(true);
- useEffect(()=>musicOn(!read(localStorage,'noMusic')),[]);
+ useEffect(()=>musicOn(!read('localStorage','noMusic')),[]);
  const playing=host&&room.phase!=='lobby';
  useEffect(()=>{
    if(!playing||silent||!music)return;
@@ -457,18 +485,21 @@ export default function Game(){
    return ()=>{window.removeEventListener('click',unlock);stop?.()};
  },[playing,silent,music]);
  useEffect(()=>{
-   if(room?.phase==='ballot'||room?.phase==='results'||room?.phase==='credits'){
+   if(host&&(room?.phase==='ballot'||room?.phase==='results'||room?.phase==='credits')){
      for(const name of ['arina','lesya','duet','sergey']){const img=new Image();img.src='/art/credit-'+name+'.webp?v=6'}
    }
  },[room?.phase]);
+ useEffect(()=>{
+   if(page!=='boot')window.thirdBellReady?.();
+ },[page]);
  const wood=room?.phase==='mail'||room?.phase==='intro';
  const menu=page==='menu'||page==='exit'||page==='boot'||room?.phase==='finale',showTools=host||page==='menu';
  return <main className={(menu?'mainmenu':wood?'wood':'clearing')+(host?' host':'')+(room?.phase?' is-'+room.phase:'')} onClickCapture={e=>{if(e.target.closest('button:not(:disabled)'))sound()}}>
   {!wood&&<Snow/>}
   {showTools&&<div className="tools">
     {page==='menu'&&<IconBtn icon={Smartphone} label="Ввести код комнаты" onClick={()=>setModal('code')}/>}
-    {playing&&<IconBtn icon={Music} label={music?'Выключить музыку':'Включить музыку'} aria-pressed={music} onClick={()=>{save(localStorage,'noMusic',music);musicOn(!music)}}/>}
-    <IconBtn icon={silent?VolumeX:Volume2} label={silent?'Включить звук':'Выключить звук'} onClick={()=>{muted=!muted;save(localStorage,'snowMute',muted);setSilent(muted);if(!muted)sound()}}/>
+    {playing&&<IconBtn icon={Music} label={music?'Выключить музыку':'Включить музыку'} aria-pressed={music} onClick={()=>{save('localStorage','noMusic',music);musicOn(!music)}}/>}
+    <IconBtn icon={silent?VolumeX:Volume2} label={silent?'Включить звук':'Выключить звук'} onClick={()=>{muted=!muted;save('localStorage','snowMute',muted);setSilent(muted);if(!muted)sound()}}/>
     <IconBtn icon={full?Minimize:Maximize} label={full?'Свернуть':'Во весь экран'} onClick={fullscreen}/>
   </div>}
   {page==='menu'&&<section className="mainBlock">
@@ -480,11 +511,11 @@ export default function Game(){
     </div>
   </section>}
   {page==='exit'&&<section className="mainBlock center panel stack"><h1>Игра закрыта</h1><p>Можно закрыть вкладку.</p><Btn kind="secondary" onClick={home}>Главное меню</Btn></section>}
-  {page==='join'&&<div className="joinframe">{app.recover&&<Btn kind="secondary" icon={RotateCcw} onClick={()=>{ref.current.cancel?.();restore(code,'join',app.recover)}}>Вернуться в игру</Btn>}<Join {...{code,act,pending,home}} session={ref.current}/></div>}
+  {page==='join'&&<div className="joinframe">{app.recover&&<Btn kind="secondary" icon={RotateCcw} onClick={()=>{ref.current.cancel?.();restore(code,'join',app.recover)}}>Вернуться в игру</Btn>}<Join key={code} {...{code,act,pending,home}} session={ref.current}/></div>}
   {page==='room'&&(host?<Host {...{room,act,ask,notify,pending}}/>:<Phone {...{room,act,pending}}/>)}
   {page==='closed'&&<section className="mobile stack center panel"><h2>Комната закрыта или код неверен</h2><Btn onClick={()=>setModal('code')}>Ввести другой код</Btn><button className="plain" onClick={home}>Главное меню</button></section>}
   {page==='restoring'&&<section className="mobile stack center panel"><h2>Подключение…</h2><Btn kind="secondary" onClick={home}>Главное меню</Btn></section>}
-  {modal==='code'?<Code close={()=>setModal(null)}/>:modal&&<Modal title={modal.title} close={()=>setModal(null)}><div className="stack">{modal.body&&<p>{modal.body}</p>}<Btn onClick={()=>{setModal(null);modal.cb()}}>{modal.accept}</Btn><Btn kind="secondary" onClick={()=>setModal(null)}>Отмена</Btn></div></Modal>}
+  {modal==='code'?<Code enter={n=>{updateAddress('/#join='+n);enterRoom(n)}} close={()=>setModal(null)}/>:modal&&<Modal title={modal.title} close={()=>setModal(null)}><div className="stack">{modal.body&&<p>{modal.body}</p>}<Btn onClick={()=>{setModal(null);modal.cb()}}>{modal.accept}</Btn><Btn kind="secondary" onClick={()=>setModal(null)}>Отмена</Btn></div></Modal>}
   {(note||offline)&&<div role="status" className="toast">{note||'Связь прервалась. Подключаемся…'}</div>}
  </main>
 }
