@@ -127,14 +127,17 @@ function Roster({players,remove}){
     {!p.choosing&&remove&&<button type="button" className="kick" title={'Убрать игрока '+p.name} aria-label={'Убрать игрока '+p.name} onClick={()=>remove(p)}><X/></button>}
  </div>)}</div>
 }
-function Lobby({room,act,ask,notify,origin}){
+// Online guests always enter through the public domain, never a deployment URL.
+export const gameURL='https://thirdbell-seven.vercel.app/';
+const localGame=document.documentElement.hasAttribute('data-offline');
+function Lobby({room,act,ask,notify}){
  const {players,code,capacity,drafts=[]}=room;
  const all=[...players,...drafts];
  function start(){
     if(drafts.length)ask('Начать с готовыми игроками?', 'Ещё выбирают персонажа — '+drafts.length+'. Они смогут войти, когда вы вернётесь в лобби.','Начать',()=>act('quiz'));
     else act('quiz');
  }
- const link=origin+'/?join='+code;
+ const link=gameURL+'?join='+code;
  async function copy(){
   try{await navigator.clipboard.writeText(link);notify('Ссылка скопирована')}
   catch{const field=document.createElement('textarea');field.value=link;document.body.appendChild(field);field.select();const ok=document.execCommand('copy');field.remove();notify(ok?'Ссылка скопирована':link)}
@@ -144,13 +147,13 @@ function Lobby({room,act,ask,notify,origin}){
   <div className="lobbygrid">
    <div className="ticket">
     <h2>Войти с телефона</h2>
-    <a className="qr" href={link} target="_blank" rel="noopener noreferrer" aria-label="Открыть экран игрока в новой вкладке"><QRCodeSVG value={link} size={300} level="M" marginSize={4} fgColor="#0c2135" bgColor="#fff"/></a>
+    {localGame?<p>Откройте на телефоне страницу из окна запуска и введите код комнаты.</p>:<a className="qr" href={link} target="_blank" rel="noopener noreferrer" aria-label="Открыть экран игрока в новой вкладке"><QRCodeSVG value={link} size={300} level="M" marginSize={4} fgColor="#0c2135" bgColor="#fff"/></a>}
     <div className="code">{code}</div>
-    <button type="button" className="plain" onClick={copy}><Copy size="17"/>Скопировать ссылку</button>
+    {!localGame&&<button type="button" className="plain" onClick={copy}><Copy size="17"/>Скопировать ссылку</button>}
    </div>
    <div className="players panel">
     <div className="playersCount"><UsersRound/>Игроки <span>Готовы {players.length} / {capacity}</span></div>
-    {all.length?<Roster players={all} remove={p=>ask('Убрать игрока «'+p.name+'»?',null,'Убрать',()=>act('remove',{id:p.id}))}/>:<div className="empty"><Smartphone/><div>Отсканируйте QR-код<br/>и выберите персонажа</div></div>}
+    {all.length?<Roster players={all} remove={p=>ask('Убрать игрока «'+p.name+'»?',null,'Убрать',()=>act('remove',{id:p.id}))}/>:<div className="empty"><Smartphone/><div>{localGame?'Введите код комнаты':'Отсканируйте QR-код'}<br/>и выберите персонажа</div></div>}
    </div>
   </div>
   <div className="lobbyBottom"><Btn icon={Play} disabled={!players.length} onClick={start}>Начать</Btn></div>
@@ -304,7 +307,7 @@ function Phone({room,act,pending}){
 }
 
 
-function Host({room,act,ask,notify,origin,pending}){
+function Host({room,act,ask,notify,pending}){
  const inLobby=room.phase==='lobby',onQuiz=room.phase==='quiz',intro=room.phase==='intro';
  const [stages,toggle]=useState(false)
  const current=room.phase==='mail'?'intro':room.phase==='results'?'ballot':room.phase
@@ -325,7 +328,7 @@ function Host({room,act,ask,notify,origin,pending}){
   {current==='contest'&&room.contest.n>0&&<button type="button" onClick={()=>{toggle(false);ask('Начать «Шесть окон» заново?','Счёт этого этапа обнулится.','Начать заново',()=>act('restart'))}}><RotateCcw/>Сбросить «Шесть окон»</button>}
   {!room.players.length&&<p>Сначала подключите игроков в лобби.</p>}
  </div></Modal>}
- {inLobby?<Lobby {...{room,act,ask,notify,origin}}/>:onQuiz?<QuizHost {...{room,act}}/>:intro?<Intro {...{room,act}}/>:room.phase==='mail'?<MailHost {...{room,act}}/>:<Show {...{room,act,ask,pending}}/>}
+ {inLobby?<Lobby {...{room,act,ask,notify}}/>:onQuiz?<QuizHost {...{room,act}}/>:intro?<Intro {...{room,act}}/>:room.phase==='mail'?<MailHost {...{room,act}}/>:<Show {...{room,act,ask,pending}}/>}
  </>
 }
 export default function Game(){
@@ -478,7 +481,7 @@ export default function Game(){
   </section>}
   {page==='exit'&&<section className="mainBlock center panel stack"><h1>Игра закрыта</h1><p>Можно закрыть вкладку.</p><Btn kind="secondary" onClick={home}>Главное меню</Btn></section>}
   {page==='join'&&<div className="joinframe">{app.recover&&<Btn kind="secondary" icon={RotateCcw} onClick={()=>{ref.current.cancel?.();restore(code,'join',app.recover)}}>Вернуться в игру</Btn>}<Join {...{code,act,pending,home}} session={ref.current}/></div>}
-  {page==='room'&&(host?<Host {...{room,act,ask,notify,pending,origin:location.origin}}/>:<Phone {...{room,act,pending}}/>)}
+  {page==='room'&&(host?<Host {...{room,act,ask,notify,pending}}/>:<Phone {...{room,act,pending}}/>)}
   {page==='closed'&&<section className="mobile stack center panel"><h2>Комната закрыта или код неверен</h2><Btn onClick={()=>setModal('code')}>Ввести другой код</Btn><button className="plain" onClick={home}>Главное меню</button></section>}
   {page==='restoring'&&<section className="mobile stack center panel"><h2>Подключение…</h2><Btn kind="secondary" onClick={home}>Главное меню</Btn></section>}
   {modal==='code'?<Code close={()=>setModal(null)}/>:modal&&<Modal title={modal.title} close={()=>setModal(null)}><div className="stack">{modal.body&&<p>{modal.body}</p>}<Btn onClick={()=>{setModal(null);modal.cb()}}>{modal.accept}</Btn><Btn kind="secondary" onClick={()=>setModal(null)}>Отмена</Btn></div></Modal>}

@@ -27,7 +27,10 @@ export async function handle(req,res){
   const file=path==='/'?'/index.html':path
   if(!/^\/(?:art\/)?[a-z0-9_-]+\.(?:html|js|css|woff2?|svg|webp|png)$/i.test(file))throw Error()
   const fn=join(root,'web',file)
-  if(!files.has(file))files.set(file,readFileSync(fn))
+  if(!files.has(file)){
+    const bytes=readFileSync(fn)
+    files.set(file,file==='/index.html'?Buffer.from(bytes.toString().replace('<html ','<html data-offline ')):bytes)
+  }
   res.writeHead(200,{'Content-Type':types[extname(file)]});res.end(files.get(file))
  }catch{if(!res.headersSent)res.writeHead(404);res.end()}
 }
