@@ -1,0 +1,7 @@
+{
+  "buildCommand": "node build-invite.mjs",
+  "outputDirectory": "web",
+  "rewrites": [
+    { "source": "/join/:code([0-9]{6})", "destination": "/room.html" }
+  ]
+}

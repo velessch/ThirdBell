@@ -30,12 +30,12 @@ body{margin:0;background:#09233d}
 <script>
 (function(){
  var boot=document.getElementById('startup'),msg=document.getElementById('progress'),retry=document.getElementById('retry');
- var code=/(?:^#|[?&])join=(\d{6})(?:&|$)/.exec(location.hash)||/[?&]join=(\d{6})(?:&|$)/.exec(location.search);
+ var code=/^\/join\/(\d{6})\/?$/.exec(location.pathname)||/(?:^#|[?&])join=(\d{6})(?:&|$)/.exec(location.hash)||/[?&]join=(\d{6})(?:&|$)/.exec(location.search);
  if(code)msg.textContent='Открываем комнату '+code[1]+'…';
  var styled=false,game=false,complete=false;
  function help(){
    if(complete)return;
-   msg.textContent='Игра пока не загрузилась. Откройте ссылку в Chrome или Safari.'+(code?' В меню можно ввести код комнаты '+code[1]+'.':'');
+   msg.textContent='Игра пока не загрузилась. Проверьте подключение и повторите попытку.';
    retry.hidden=false;
  }
  var timer=setTimeout(help,12000);
@@ -47,9 +47,10 @@ body{margin:0;background:#09233d}
  }
  window.thirdBellReady=function(){game=true;show()};
  retry.onclick=function(e){e.preventDefault();location.reload()};
+ // BEGIN external assets
  function load(css,again){
    var node=document.createElement(css?'link':'script');
-   var url=(css?'/client.css':'/client.js')+'?v=7.2'+(again?'&retry='+Date.now():'');
+   var url=(css?'/client.css':'/client.js')+'?v=7.3'+(again?'&retry='+Date.now():'');
    if(css){node.rel='stylesheet';node.href=url;node.onload=function(){styled=true;show()}}
    else{node.src=url;node.async=true}
    node.onerror=function(){if(again){help();return}setTimeout(function(){load(css,true)},450)};
@@ -57,6 +58,7 @@ body{margin:0;background:#09233d}
  }
  load(true,false);
  load(false,false);
+ // END external assets
 })();
 </script>
 </body>

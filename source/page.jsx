@@ -141,8 +141,12 @@ function Roster({players,remove}){
 }
 // Online guests always enter through the public domain, never a deployment URL.
 export const gameURL='https://thirdbell-seven.vercel.app/';
-// The QR opens the same page as the main menu. Keep the older query links valid.
+// Keep the room in the path so scanner apps need no query or fragment.
+export const inviteURL=code=>gameURL+'join/'+code;
 export function playerCode(){
+ const path=/^\/join\/(\d{6})\/?$/.exec(location.pathname);
+ if(path)return path[1];
+ // Previously issued invitations still work.
  const match=/^#join=(\d{6})$/.exec(location.hash);
  return match?match[1]:new URLSearchParams(location.search).get('join');
 }
@@ -154,7 +158,7 @@ function Lobby({room,act,ask,notify}){
     if(drafts.length)ask('Начать с готовыми игроками?', 'Ещё выбирают персонажа — '+drafts.length+'. Они смогут войти, когда вы вернётесь в лобби.','Начать',()=>act('quiz'));
     else act('quiz');
  }
- const link=gameURL+'#join='+code;
+ const link=inviteURL(code);
  async function copy(){
   try{await navigator.clipboard.writeText(link);notify('Ссылка скопирована')}
   catch{const field=document.createElement('textarea');field.value=link;document.body.appendChild(field);field.select();const ok=document.execCommand('copy');field.remove();notify(ok?'Ссылка скопирована':link)}
@@ -164,7 +168,7 @@ function Lobby({room,act,ask,notify}){
   <div className="lobbygrid">
    <div className="ticket">
     <h2>Войти с телефона</h2>
-    {localGame?<p>Откройте на телефоне страницу из окна запуска и введите код комнаты.</p>:<a className="qr" href={link} target="_blank" rel="noopener noreferrer" aria-label="Открыть экран игрока в новой вкладке"><QRCodeSVG value={link} size={300} level="M" marginSize={4} fgColor="#0c2135" bgColor="#fff"/></a>}
+    {localGame?<p>Откройте на телефоне страницу из окна запуска и введите код комнаты.</p>:<a className="qr" href={link} target="_blank" rel="noopener noreferrer" aria-label="Открыть экран игрока в новой вкладке"><QRCodeSVG value={link} size={410} level="M" marginSize={4} fgColor="#000000" bgColor="#fff"/></a>}
     <div className="code">{code}</div>
     {!localGame&&<button type="button" className="plain" onClick={copy}><Copy size="17"/>Скопировать ссылку</button>}
    </div>
