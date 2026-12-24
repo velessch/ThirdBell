@@ -1,16 +1,16 @@
-import React,{useState,useRef,useEffect} from 'react';
+import React,{useRef,useEffect} from 'react';
 import {WifiOff,Star} from 'lucide-react';
 import {rider} from './art';
 
 export function Meter({score,goal}){
  const x=(154+1864*Math.min(1,score/goal))/21.72;
- return <div className="meter" role="progressbar" aria-label="Номер вопроса" aria-valuenow={score} aria-valuemin={0} aria-valuemax={goal}>
+ return <div className="meter" role="progressbar" aria-label="Баллы команды" aria-valuenow={score} aria-valuemin={0} aria-valuemax={goal}>
   <div className="rail">
    <img src="/art/rail.webp" alt=""/>
    <img src="/art/fill.webp" alt="" style={{clipPath:'inset(0 '+(100-x)+'% 0 0)'}}/>
    <img src="/art/marker.webp" alt="" className="marker" style={{left:x+'%'}}/>
   </div>
-  <b>Вопрос {score} / {goal}</b>
+  <b><Star aria-hidden="true" fill="currentColor"/> Команда {score} / {goal}</b>
  </div>
 }
 const tau=2*Math.PI;
@@ -21,13 +21,13 @@ function at(s,t){
 }
 
 // The host plays every awarded point, even when a single poll delivers a whole volley.
-function projector(stage,initial,showScore,sound){
+function projector(stage,initial,sound){
  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
  const canvas=stage.querySelector('canvas'),ctx=canvas.getContext('2d'),enemy=stage.querySelector('.adversary');
  const star=new Image();star.src='/art/spark.webp';
  const crew=new Map(Array.from(stage.querySelectorAll('[data-actor]'),e=>[e.dataset.actor,e]));
  const wait=[],flights=[],blasts=[],particles=[],smiles=new Map();
- let width,height,k,raf,queued=initial,score=initial,next=0,lastChime=-100,playing=true;
+ let width,height,k,raf,queued=initial,next=0,lastChime=-100,playing=true;
  const resize=()=>{
    width=stage.clientWidth;height=stage.clientHeight;
    const d=Math.min(window.devicePixelRatio||1,1.6);
@@ -71,7 +71,6 @@ function projector(stage,initial,showScore,sound){
      dt:reduced?200:745,angle:between(0,tau),last:0,aim:between(-.035,.035)});
  }
  function impact(s,t){
-   score++;showScore(score);
    const final=s.final,point={x:s.tx,y:s.ty,time:t,final};
    blasts.push(point);
    if(!reduced){
@@ -123,7 +122,7 @@ function projector(stage,initial,showScore,sound){
    const base=stage.getBoundingClientRect();
    if(wait.length&&t>=next){
       launch(wait.shift(),t,base);
-      next=t+(reduced?35:Math.min(123,1750/(wait.length+1)));
+      next=t+(reduced?35:Math.min(90,1450/(wait.length+1)));
    }
    for(const [player,until] of smiles)if(t>=until){player.classList.remove('casting');smiles.delete(player)}
    ctx.clearRect(0,0,width,height);
@@ -158,9 +157,9 @@ function projector(stage,initial,showScore,sound){
    sync(q){
      const hits=q.hits||[];
      const before=q.score-hits.length;
-     if(queued<before){queued=score=before;showScore(score)}
+     if(queued<before)queued=before;
      while(queued<q.score){
-       wait.push({id:hits[queued-before],final:q.index===q.total&&queued+1===q.score});
+       wait.push({id:hits[queued-before],final:q.won&&queued+1===q.score});
        queued++;
      }
      if(!raf&&wait.length)raf=requestAnimationFrame(tick);
@@ -171,18 +170,19 @@ function projector(stage,initial,showScore,sound){
 export function Battle({room,sound,children}){
  const {quiz:q,players}=room;
  const initial=q.score-(q.hits?.length||0);
- const [score,setScore]=useState(initial);
- const won=q.stage==='done';
+ const done=q.stage==='done';
  const stage=useRef(),controller=useRef();
  useEffect(()=>{
-    controller.current=projector(stage.current,initial,setScore,sound);
+    controller.current=projector(stage.current,initial,sound);
     return ()=>controller.current.destroy();
  },[]);
  useEffect(()=>{controller.current.sync(q)},[q.score]);
  const rows=players.length<=5?1:players.length<=14?2:3,columns=Math.ceil(players.length/rows);
- return <section className={'duel row-'+rows+(won?' won':'')} ref={stage}>
-    {!won&&<div className="teamStars"><Star fill="currentColor"/>Очки команды <b>{score}</b></div>}
-    <div className={'adversary'+(q.stage==='reveal'&&q.index===q.total&&q.score?' closing':'')}><div className="vanish"><div className="recoil"><img src="/art/night.webp" alt="Злодей" draggable={false}/></div></div></div>
+ return <section className={'duel row-'+rows+(done?(q.won?' won':' ended'):'')} ref={stage}>
+    {!done&&<div className="teamStars">Вопрос {q.index} из {q.total}
+      {q.stage==='reveal'&&<b className="gain">+{q.right} <Star aria-hidden="true" fill="currentColor"/></b>}
+    </div>}
+    <div className={'adversary'+(q.stage==='reveal'&&q.won?' closing':'')}><div className="vanish"><div className="recoil"><img src="/art/night.webp" alt="Злодей" draggable={false}/></div></div></div>
     <div className="squad" style={{'--cols':columns,'--rows':rows}}>
       {players.map((p,i)=>{
         const mirror=i%columns>=(Math.min(columns,players.length-Math.floor(i/columns)*columns))/2;
@@ -195,6 +195,6 @@ export function Battle({room,sound,children}){
       })}
     </div>
     <canvas aria-hidden="true"/>
-    {won&&<div className="finish">{children}</div>}
+    {done&&<div className="finish">{children}</div>}
  </section>
 }

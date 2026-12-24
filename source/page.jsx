@@ -198,7 +198,7 @@ function QuizBoard({room,act,pending}){
  const reveal=q.stage==='reveal',picked=q.pick!==undefined;
  const letter=i=>'АБВГ'[i];
  const label=reveal?'Правильный ответ — '+letter(q.correct):!left?'Время вышло':picked?'Ответ принят':'Ответили '+q.answered+' из '+players.length;
- const next=q.index===q.total?'Итоги':'Дальше';
+ const next=q.won||q.index===q.total?'Итоги':'Дальше';
  return <section className={(host?'quizBoard':'mobile stack question')+(reveal?' revealed':'')+(!reveal&&seconds<=5?' urgent':'')}>
    <div className="quizMeta">
      <strong>{host?<><UsersRound/>{reveal?'Верно ответили '+q.right+' из '+players.length:'Ответили '+q.answered+' из '+players.length}</>:'Вопрос '+q.index+' из '+q.total}</strong>
@@ -221,14 +221,20 @@ function QuizBoard({room,act,pending}){
     </div>}
  </section>
 }
+function quantity(n,one,few,many){
+ if(n%100>=11&&n%100<=14)return many;
+ return n%10===1?one:n%10>=2&&n%10<=4?few:many;
+}
+const pointsWord=n=>quantity(n,'балл','балла','баллов');
+const questionsWord=n=>quantity(n,'вопрос','вопроса','вопросов');
 function QuizHost({room,act}){
  const q=room.quiz,done=q.stage==='done';
  return <div className={'quizShow'+(done?' complete':'')}>
-   <Meter score={q.index} goal={q.total}/>
+   <Meter score={q.progress} goal={q.goal}/>
    {!done&&<QuizBoard room={room} key={room.task.id}/>}
    <Battle room={room} key={q.id} sound={sound}>
-     <h1>{q.score?'Злодей побеждён!':'Викторина завершена!'}</h1>
-     <p>Верных ответов у команды — {q.score} из {q.total*room.players.length}</p>
+     <h1>{q.won?'Злодей побеждён!':'Вопросы закончились'}</h1>
+     <p>Команда набрала {q.score} {pointsWord(q.score)} за {q.index} {questionsWord(q.index)}.</p>
      <div className="actions"><Btn icon={Mail} onClick={()=>act('intro')}>К письмам</Btn><Btn kind="secondary" icon={RotateCcw} onClick={()=>act('restart')}>Ещё раз</Btn></div>
    </Battle>
  </div>
@@ -236,8 +242,8 @@ function QuizHost({room,act}){
 function QuizPhone({room,act,pending}){
  const me=room.players.find(p=>p.id===room.me),q=room.quiz;
  if(q.stage==='done')return <section className="mobile stack center panel">
-   <Shape n={me.shape} happy={q.score>0}/><h1>{q.score?'Злодей побеждён!':'Викторина завершена!'}</h1>
-   <strong>Ваши верные ответы — {me.points} из {q.total}</strong><div>У команды — {q.score} из {q.total*room.players.length}</div>
+   <Shape n={me.shape} happy={q.won}/><h1>{q.won?'Злодей побеждён!':'Вопросы закончились'}</h1>
+   <strong>Ваши верные ответы — {me.points} из {q.index}</strong><div>У команды — {q.score} {pointsWord(q.score)}</div>
  </section>;
  return <QuizBoard key={room.task.id} {...{room,act,pending}}/>;
 }
@@ -323,6 +329,7 @@ function Phone({room,act,pending}){
  const me=room.players.find(p=>p.id===room.me);
  return <div className="phone">
   <div className="identity"><Shape n={me.shape} happy={me.happy}/><span>{me.name}</span><span>{room.code}</span></div>
+  {room.phase==='quiz'&&<Meter score={room.quiz.progress} goal={room.quiz.goal}/>}
   {room.phase==='lobby'?<section className="mobile waiting panel center stack"><Shape n={me.shape}/><h1>Вы в лобби</h1><p><Hourglass size="19"/>Ожидаем начала игры</p><button className="plain" onClick={()=>act('leave')}>Выйти из комнаты</button></section>:room.phase==='quiz'?<QuizPhone {...{room,act,pending}}/>:room.phase==='intro'?<Intro {...{room,act}}/>:<MailPhone key={room.round+room.attempt} {...{room,act,pending}}/>}
  </div>
 }
@@ -389,7 +396,7 @@ export default function Game(){
     if(r.host&&r.contest?.stage==='reveal'&&last.contest?.stage==='live')sound('bell');
     if(r.host&&(r.contest?.stage==='ranking'&&last.contest?.stage==='reveal'||r.phase==='finale'&&last.phase==='credits'))sound('win');
     if(r.host&&r.contest?.stage==='live'&&last.contest?.stage==='ready')sound('correct');
-    if(!r.host&&r.quiz?.stage==='done'&&last.quiz?.stage!=='done')sound('win');
+    if(!r.host&&r.quiz?.stage==='done'&&last.quiz?.stage!=='done')sound(r.quiz.won?'win':'bell');
     else if(r.host&&r.quiz?.stage==='reveal'&&last.quiz?.stage==='live')sound('bell');
     else if(r.feedback&&r.feedback.until!==last.feedback?.until)sound(r.feedback.ok?'correct':'wrong');
     else if((r.host&&r.players.length>last.players.length))sound('correct');

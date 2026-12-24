@@ -102,3 +102,16 @@
  .question .answer b{width:28px;height:28px}
  .question .quizNote{font-size:.87rem}
 }
+
+.meter b,.teamStars .gain{display:inline-flex;align-items:center;gap:.32em}
+.meter b svg{color:var(--gold);width:1em;height:1em}
+.teamStars .gain{border-left:1px solid #ffdc976b;padding-left:.52em;font-variant-numeric:tabular-nums}
+.teamStars .gain svg{width:.9em;height:.9em}
+.duel.ended .adversary{visibility:hidden}
+.phone>.meter{gap:.65em;margin:0 auto}
+.phone>.meter b{font-size:clamp(.86rem,3.8vw,1.05rem)}
+.phone>.meter+.mobile.center>.shape{width:46%;margin:auto}
+@media(max-height:650px){
+ .phone>.meter{margin-block:-2px}
+ .phone>.meter b{font-size:.87rem}
+}

@@ -50,7 +50,7 @@ body{margin:0;background:#09233d}
  // BEGIN external assets
  function load(css,again){
    var node=document.createElement(css?'link':'script');
-   var url=(css?'/client.css':'/client.js')+'?v=7.3'+(again?'&retry='+Date.now():'');
+   var url=(css?'/client.css':'/client.js')+'?v=7.4'+(again?'&retry='+Date.now():'');
    if(css){node.rel='stylesheet';node.href=url;node.onload=function(){styled=true;show()}}
    else{node.src=url;node.async=true}
    node.onerror=function(){if(again){help();return}setTimeout(function(){load(css,true)},450)};

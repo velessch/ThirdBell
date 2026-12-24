@@ -144,6 +144,9 @@ try {
  await Promise.all(people.slice(1).map(i=>act(i,'join',{shape:i%10,name:'Участник '+i})))
  const host=await act(0,'quiz')
  assert.equal(host.quiz.total,50)
+ assert.equal(host.quiz.goal,50)
+ assert.equal(host.quiz.progress,0)
+ assert.equal(host.quiz.won,false)
  assert.equal(host.quiz.until-clock,20000)
  assert.equal(host.quiz.correct,undefined)
  await assert.rejects(act(0,'answer',{id:host.task.id,choice:0}))
@@ -176,12 +179,23 @@ try {
    assert.equal(r.quiz.correct,correct)
    assert.equal(r.quiz.until-clock,4000)
    assert.equal(r.quiz.score,24*(wave+1))
+   assert.equal(r.quiz.progress,Math.min(50,r.quiz.score))
+   assert.equal(r.quiz.won,wave===2)
    assert.equal(r.quiz.hits.length,24)
    assert(r.players.every(p=>p.points===wave+1))
    clock+=3999
    assert.equal((await act(1)).feedback.ok,true)
    clock++
    const next=await act(0)
+   if(wave===2){
+     assert.equal(next.quiz.stage,'done')
+     assert.equal(next.quiz.index,3)
+     assert.equal(next.quiz.score,72)
+     assert.equal(next.quiz.progress,50)
+     assert.equal(next.task,undefined)
+     assert.equal((await act(1,'answer',input)).quiz.score,72)
+     break
+   }
    assert.equal(next.quiz.index,wave+2)
    assert.notEqual(next.task.id,t.id)
    assert.equal(next.quiz.until-clock,20000)
@@ -190,6 +204,9 @@ try {
  const next=await act(0,'restart')
  assert.notEqual(next.quiz.id,host.quiz.id)
  assert.equal(next.quiz.score,0)
+ assert.equal(next.quiz.progress,0)
+ assert.equal(next.quiz.won,false)
+ assert(next.players.every(p=>p.points===0))
  assert.equal(next.quiz.answered,0)
  const choice=next.task.choices.indexOf(content.questions.find(q=>q[0]===next.task.text)[1])
  const id=next.task.id
@@ -245,10 +262,62 @@ try {
  const done=await run(0,'state')
  assert.equal(seen.size,50)
  assert.equal(done.quiz.score,25)
+ assert.equal(done.quiz.progress,25)
+ assert.equal(done.quiz.won,false)
  assert.equal(done.quiz.stage,'done')
  assert.equal(done.task,undefined)
  assert.equal((await run(0,'restart')).quiz.index,1)
  console.log('OK solo complete after exactly 50 unique questions, including the final reveal')
+
+ // Test the requested team size both at the exact goal on timeout and above it.
+ for(const finish of [8,14]){
+   const group=memoryStore()
+   const {code}=await dispatch(group,{action:'create',token:key(0)})
+   const play=(i,action='state',input={})=>dispatch(group,{code,action,token:key(i),...input})
+   const ids=people.slice(0,14)
+   await Promise.all(ids.map(i=>play(i,'join',{name:'Игрок '+i,shape:i%10})))
+   await play(0,'quiz')
+   for(let round=1;round<=4;round++){
+     const {quiz,task}=await play(0)
+     assert.equal(quiz.stage,'live')
+     assert.equal(quiz.index,round)
+     assert.equal(quiz.progress,(round-1)*14)
+     const answer=content.questions.find(a=>a[0]===task.text)[1]
+     const input={id:task.id,choice:task.choices.indexOf(answer)}
+     const correct=round===4?finish:14
+     await Promise.all(ids.slice(0,correct).map(i=>play(i,'answer',input)))
+     if(correct<14){
+       clock+=19999
+       const waiting=await play(0)
+       assert.equal(waiting.quiz.progress,42)
+       assert.equal(waiting.quiz.correct,undefined)
+       assert.equal(waiting.quiz.stage,'live')
+       clock++
+     }
+     const view=await play(0)
+     assert.equal(view.quiz.stage,'reveal')
+     assert.equal(view.quiz.right,correct)
+     assert.equal(view.quiz.score,(round-1)*14+correct)
+     assert.equal(view.quiz.progress,Math.min(50,14*round))
+     assert.equal(view.quiz.won,round===4)
+     assert.equal(view.quiz.correct,input.choice)
+     assert.equal(view.quiz.until-clock,4000)
+     const guests=await Promise.all(ids.map(i=>play(i)))
+     assert(guests.every(r=>r.quiz.progress===view.quiz.progress&&r.feedback.correct===answer))
+     assert.equal(guests.filter(r=>r.feedback.ok).length,correct)
+     clock+=3999
+     assert.equal((await play(0)).quiz.stage,'reveal')
+     clock++
+   }
+   const end=await play(0)
+   assert.equal(end.quiz.stage,'done')
+   assert.equal(end.quiz.index,4)
+   assert.equal(end.quiz.score,42+finish)
+   assert.equal(end.quiz.progress,50)
+   assert.equal(end.players.reduce((sum,p)=>sum+p.points,0),42+finish)
+   assert.equal(end.task,undefined)
+   console.log('OK 14 players, scores 0,14,28,42,'+end.quiz.score+', four reveals, goal 50')
+ }
 }finally{Date.now=realNow}
 
 // Three acts: secret answers until the deadline, honest ties, anonymous tally.

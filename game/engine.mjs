@@ -14,7 +14,8 @@ const shuffled=items=>{
 const indices=list=>list.map((_,i)=>i);
 export const newRoom=token=>({owner:token,phase:'lobby',roster:[],quiz:null,mail:null});
 // Everyone sees the same shuffle. The server owns the clock and the answer key.
-const questionMs=20000, revealMs=4000;
+const questionMs=20000, revealMs=4000, teamGoal=50;
+const wonQuiz=q=>q.score>=teamGoal;
 function openQuestion(q,now){
   const n=q.order[q.index];
   q.task={id:uid(),n,choices:shuffled(questions[n].slice(1))};
@@ -29,6 +30,7 @@ function reveal(room,now){
   const q=room.quiz;
   q.stage='reveal';q.until=now+revealMs;
   const correct=questions[q.task.n][1];
+  // Credit everyone in the round, even if the team crosses the goal mid-count.
   for(const p of room.roster){
     if(q.task.choices[q.picks[p.id]]===correct){
       p.points++;p.happy=now+2600;
@@ -42,7 +44,7 @@ function tickQuiz(room,now){
   const q=room.quiz;
   if(room.phase!=='quiz'||!q||q.stage==='done'||now<q.until)return false;
   if(q.stage==='live')reveal(room,now);
-  else if(q.index+1===q.order.length){
+  else if(wonQuiz(q)||q.index+1===q.order.length){
     q.stage='done';q.until=null;q.hits=[];
   }else{
     q.index++;openQuestion(q,now);
@@ -52,6 +54,7 @@ function tickQuiz(room,now){
 function quizView(room,v,p){
   const q=room.quiz;
   v.quiz={id:q.id,stage:q.stage,index:q.index+1,total:q.order.length,score:q.score,
+     goal:teamGoal,progress:Math.min(q.score,teamGoal),won:wonQuiz(q),
      answered:Object.keys(q.picks).length,until:q.until,duration:questionMs};
   if(q.stage==='done')return;
   v.task=publicQuestion(q.task);
